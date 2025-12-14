@@ -1,113 +1,166 @@
 import streamlit as st
 import pandas as pd
 import os
-import shutil
 from datetime import datetime
-import matplotlib.pyplot as plt
 
 # -----------------------------------------------------------
-# AYARLAR VE SABİTLER
+# AYARLAR VE ŞİFRELER
 # -----------------------------------------------------------
-DOSYA_ADI = "personel_takip.xlsx"
-YEDEK_KLASORU = "backup"
-ADMIN_USER = "admin"
-ADMIN_PASS = "1234"
+DOSYA_ADI = "izin_takip.xlsx"
 
-st.set_page_config(page_title="Personel Yönetim Sistemi", page_icon="👥", layout="wide")
+# YÖNETİCİ BİLGİLERİ (Senin Belirlediğin)
+ADMIN_USER = "van112"
+ADMIN_PASS = "van1126565"
+
+st.set_page_config(page_title="İzin & Rapor Sistemi", page_icon="📝", layout="wide")
 
 # -----------------------------------------------------------
-# VERİ YÖNETİMİ
+# VERİTABANI YÖNETİMİ (EXCEL)
 # -----------------------------------------------------------
 class DataManager:
     def __init__(self):
         self.check_db()
 
     def check_db(self):
+        """Excel dosyası yoksa oluşturur"""
         if not os.path.exists(DOSYA_ADI):
-            df = pd.DataFrame(columns=["ID", "TC", "Ad", "Soyad", "Telefon", "Birimi", "Branşı", "Görevlendirme", "Tarih", "Durum"])
+            df = pd.DataFrame(columns=[
+                "ID", "Ad Soyad", "Talep Türü", "Başlangıç Tarihi", 
+                "Bitiş Tarihi", "Açıklama", "Talep Tarihi", "Durum"
+            ])
             df.to_excel(DOSYA_ADI, index=False)
 
     def load_data(self):
+        """Verileri çeker"""
         try:
             return pd.read_excel(DOSYA_ADI)
         except:
             return pd.DataFrame()
 
-    def add_personnel(self, data_dict):
+    def save_data(self, df):
+        """Verileri kaydeder"""
+        df.to_excel(DOSYA_ADI, index=False)
+
+    def add_request(self, ad_soyad, tur, baslangic, bitis, aciklama):
+        """Yeni talep ekler"""
         df = self.load_data()
         new_id = 1
         if not df.empty:
             new_id = df["ID"].max() + 1
-        data_dict["ID"] = new_id
-        new_row = pd.DataFrame([data_dict])
+            
+        new_data = {
+            "ID": new_id,
+            "Ad Soyad": ad_soyad,
+            "Talep Türü": tur,
+            "Başlangıç Tarihi": baslangic.strftime("%d.%m.%Y"),
+            "Bitiş Tarihi": bitis.strftime("%d.%m.%Y"),
+            "Açıklama": aciklama,
+            "Talep Tarihi": datetime.now().strftime("%d.%m.%Y %H:%M"),
+            "Durum": "Beklemede ⏳" # İlk kayıt her zaman beklemede olur
+        }
+        
+        new_row = pd.DataFrame([new_data])
         df = pd.concat([df, new_row], ignore_index=True)
-        df.to_excel(DOSYA_ADI, index=False)
-
-    def delete_personnel(self, p_id):
-        df = self.load_data()
-        if not df.empty:
-            df = df[df["ID"] != p_id]
-            df.to_excel(DOSYA_ADI, index=False)
+        self.save_data(df)
 
 db = DataManager()
 
 # -----------------------------------------------------------
-# GİRİŞ EKRANI
+# ARAYÜZ SEÇİMİ (GİRİŞ EKRANI)
 # -----------------------------------------------------------
-if 'logged_in' not in st.session_state:
-    st.session_state['logged_in'] = False
+st.title("📝 Personel İzin ve Rapor Sistemi")
 
-def login():
-    st.title("🔐 Güvenli Giriş")
-    user = st.text_input("Kullanıcı Adı")
-    passe = st.text_input("Şifre", type="password")
-    if st.button("Giriş Yap"):
-        if user == ADMIN_USER and passe == ADMIN_PASS:
-            st.session_state['logged_in'] = True
+# Sekmelerle Giriş Yöntemi Seçimi
+giris_tabi, personel_tabi = st.tabs(["🔐 Yönetici Girişi", "👤 Personel Girişi"])
+
+# --- 1. YÖNETİCİ EKRANI (SENİN KISMIN) ---
+with giris_tabi:
+    st.header("Yönetici Paneli")
+    
+    # Session State kontrolü (Giriş yapıldı mı?)
+    if 'admin_logged_in' not in st.session_state:
+        st.session_state['admin_logged_in'] = False
+
+    if not st.session_state['admin_logged_in']:
+        kadi = st.text_input("Kullanıcı Adı", key="admin_user")
+        sifre = st.text_input("Şifre", type="password", key="admin_pass")
+        
+        if st.button("Yönetici Girişi Yap"):
+            if kadi == ADMIN_USER and sifre == ADMIN_PASS:
+                st.session_state['admin_logged_in'] = True
+                st.success("Giriş Başarılı!")
+                st.rerun()
+            else:
+                st.error("Hatalı kullanıcı adı veya şifre!")
+    else:
+        # Yönetici Giriş Yapmışsa Burası Çalışır
+        st.success(f"Hoşgeldin Yönetici: {ADMIN_USER}")
+        if st.button("Çıkış Yap"):
+            st.session_state['admin_logged_in'] = False
             st.rerun()
-        else:
-            st.error("Hatalı Giriş")
-
-def main_app():
-    st.title("📱 Personel Sistemi")
-    if st.button("Çıkış Yap"):
-        st.session_state['logged_in'] = False
-        st.rerun()
-        
-    tab1, tab2 = st.tabs(["📊 Özet", "👥 İşlemler"])
-    df = db.load_data()
-
-    with tab1:
-        if not df.empty:
-            st.metric("Toplam Personel", len(df))
-            st.bar_chart(df["Birimi"].value_counts())
-        else:
-            st.info("Veri yok.")
-
-    with tab2:
-        with st.form("ekle", clear_on_submit=True):
-            c1, c2 = st.columns(2)
-            with c1:
-                tc = st.text_input("TC"); ad = st.text_input("Ad"); soyad = st.text_input("Soyad"); tel = st.text_input("Telefon")
-            with c2:
-                birim = st.text_input("Birim"); brans = st.text_input("Branş"); gorev = st.text_input("Görev"); durum = st.selectbox("Durum", ["Aktif", "Pasif"])
             
-            if st.form_submit_button("Kaydet"):
-                db.add_personnel({"TC": tc, "Ad": ad, "Soyad": soyad, "Telefon": tel, "Birimi": birim, "Branşı": brans, "Görevlendirme": gorev, "Tarih": datetime.now().strftime("%Y-%m-%d"), "Durum": durum})
-                st.success("Eklendi")
-                st.rerun()
-        
-        st.dataframe(df, use_container_width=True)
-        
-        # Silme
-        if not df.empty:
-            sil_id = st.number_input("Silinecek ID", min_value=1, step=1)
-            if st.button("Sil"):
-                db.delete_personnel(sil_id)
-                st.warning("Silindi")
-                st.rerun()
+        st.divider()
+        st.subheader("📋 Gelen Talepleri Onayla/Reddet")
+        st.info("💡 Tablodaki 'Durum' sütununa tıklayarak 'Onaylandı' veya 'Reddedildi' seçebilirsiniz.")
 
-if not st.session_state['logged_in']:
-    login()
-else:
-    main_app()
+        df = db.load_data()
+        
+        if not df.empty:
+            # Önce Bekleyenleri Göster (Sıralama)
+            df = df.sort_values(by="Durum", ascending=True) 
+
+            # DÜZENLENEBİLİR TABLO
+            edited_df = st.data_editor(
+                df,
+                use_container_width=True,
+                disabled=["ID", "Ad Soyad", "Talep Türü", "Tarih"], # Bu alanları yönetici değiştirmesin
+                column_config={
+                    "Durum": st.column_config.SelectboxColumn(
+                        "Onay Durumu",
+                        help="Talebi onaylayın veya reddedin",
+                        width="medium",
+                        options=["Beklemede ⏳", "Onaylandı ✅", "Reddedildi ❌"],
+                        required=True,
+                    )
+                }
+            )
+            
+            # Kaydet Butonu
+            if st.button("💾 Değişiklikleri Kaydet", type="primary"):
+                db.save_data(edited_df)
+                st.success("İşlemler kaydedildi ve Excel güncellendi!")
+                st.rerun()
+        else:
+            st.info("Henüz hiç talep yok.")
+
+# --- 2. PERSONEL EKRANI (TALEP GİRİŞİ) ---
+with personel_tabi:
+    st.header("Personel Talep Formu")
+    st.write("Lütfen izin veya rapor talebinizi aşağıya giriniz.")
+    
+    with st.form("talep_formu", clear_on_submit=True):
+        col1, col2 = st.columns(2)
+        with col1:
+            p_ad = st.text_input("Adınız Soyadınız")
+            p_tur = st.selectbox("Talep Türü", ["Yıllık İzin", "Rapor", "Mazeret İzni", "Diğer"])
+        with col2:
+            d_bas = st.date_input("Başlangıç Tarihi")
+            d_bit = st.date_input("Bitiş Tarihi")
+            
+        p_aciklama = st.text_area("Açıklama (Neden?)")
+        
+        submit = st.form_submit_button("Talebi Gönder 🚀")
+        
+        if submit:
+            if p_ad and p_aciklama:
+                db.add_request(p_ad, p_tur, d_bas, d_bit, p_aciklama)
+                st.success(f"Sayın {p_ad}, talebiniz yönetici onayına gönderildi!")
+            else:
+                st.warning("Lütfen Ad-Soyad ve Açıklama alanlarını doldurunuz.")
+
+    st.divider()
+    st.subheader("🔍 Son Eklenen Taleplerin Durumu")
+    # Personel sadece durumu görsün, değiştiremesin diye normal tablo kullanıyoruz
+    df_view = db.load_data()
+    if not df_view.empty:
+        st.dataframe(df_view[["Ad Soyad", "Talep Türü", "Durum", "Talep Tarihi"]].tail(5), use_container_width=True)
